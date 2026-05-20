@@ -1,0 +1,252 @@
+import { useState, useEffect, useRef } from "react";
+
+const CARDS = [
+  { id: 1, name: "炎の竜", attack: 8, defense: 4, hp: 20, cost: 4, emoji: "🐉", color: "#ff4444", element: "fire" },
+  { id: 2, name: "水の精霊", attack: 5, defense: 7, hp: 18, cost: 3, emoji: "🌊", color: "#4488ff", element: "water" },
+  { id: 3, name: "雷の戦士", attack: 9, defense: 3, hp: 15, cost: 3, emoji: "⚡", color: "#ffcc00", element: "thunder" },
+  { id: 4, name: "森の守護者", attack: 4, defense: 9, hp: 22, cost: 4, emoji: "🌿", color: "#44cc44", element: "nature" },
+  { id: 5, name: "闇の刺客", attack: 10, defense: 2, hp: 12, cost: 3, emoji: "🗡️", color: "#aa44ff", element: "dark" },
+  { id: 6, name: "光の天使", attack: 6, defense: 6, hp: 20, cost: 4, emoji: "✨", color: "#ffeeaa", element: "light" },
+  { id: 7, name: "土の巨人", attack: 3, defense: 10, hp: 25, cost: 4, emoji: "🪨", color: "#aa7744", element: "earth" },
+  { id: 8, name: "風の弓使い", attack: 7, defense: 5, hp: 16, cost: 3, emoji: "🏹", color: "#88ddff", element: "wind" },
+];
+
+const ENEMY_CARDS = [
+  { id: 101, name: "骸骨騎士", attack: 6, defense: 5, hp: 18, emoji: "💀", color: "#888888" },
+  { id: 102, name: "炎の悪魔", attack: 9, defense: 3, hp: 15, emoji: "😈", color: "#cc2200" },
+  { id: 103, name: "氷の魔女", attack: 7, defense: 6, hp: 20, emoji: "🧊", color: "#aaccff" },
+  { id: 104, name: "毒蜘蛛", attack: 5, defense: 8, hp: 22, emoji: "🕷️", color: "#336611" },
+];
+
+function shuffle(arr) {
+  return [...arr].sort(() => Math.random() - 0.5);
+}
+
+function CardComponent({ card, onClick, selected, disabled, isEnemy, showStats }) {
+  return (
+    <div
+      onClick={!disabled ? onClick : undefined}
+      style={{
+        width: isEnemy ? 90 : 100,
+        height: isEnemy ? 130 : 145,
+        borderRadius: 12,
+        border: selected ? `3px solid #fff` : `2px solid ${card.color}44`,
+        background: selected
+          ? `linear-gradient(145deg, ${card.color}55, ${card.color}22)`
+          : `linear-gradient(145deg, #1a1a2e, #16213e)`,
+        boxShadow: selected
+          ? `0 0 20px ${card.color}, 0 0 40px ${card.color}66`
+          : `0 4px 15px #00000066`,
+        cursor: disabled ? "default" : "pointer",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: "8px 6px",
+        transition: "all 0.2s ease",
+        transform: selected ? "translateY(-8px) scale(1.05)" : "none",
+        opacity: disabled && !isEnemy ? 0.5 : 1,
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
+      <div style={{ fontSize: 9, color: card.color, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>
+        {card.element || "enemy"}
+      </div>
+      <div style={{ fontSize: isEnemy ? 28 : 32 }}>{card.emoji}</div>
+      <div style={{ fontSize: 10, color: "#eee", fontWeight: 700, textAlign: "center", lineHeight: 1.2 }}>
+        {card.name}
+      </div>
+      {showStats && (
+        <div style={{ display: "flex", gap: 6, fontSize: 9 }}>
+          <span style={{ color: "#ff6666" }}>⚔{card.attack}</span>
+          <span style={{ color: "#6699ff" }}>🛡{card.defense}</span>
+          <span style={{ color: "#66ff99" }}>❤{card.hp}</span>
+        </div>
+      )}
+      <div
+        style={{
+          position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+          background: `radial-gradient(circle at 50% 0%, ${card.color}22, transparent 70%)`,
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+}
+
+function HPBar({ hp, maxHp, color }) {
+  const pct = Math.max(0, (hp / maxHp) * 100);
+  return (
+    <div style={{ width: "100%", background: "#111", borderRadius: 6, height: 10, overflow: "hidden" }}>
+      <div style={{
+        width: `${pct}%`, height: "100%",
+        background: pct > 50 ? "#44ff88" : pct > 25 ? "#ffcc00" : "#ff4444",
+        borderRadius: 6, transition: "width 0.5s ease",
+      }} />
+    </div>
+  );
+}
+
+export default function CardBattle() {
+  const [phase, setPhase] = useState("start"); // start, draw, select, battle, result
+  const [playerHand, setPlayerHand] = useState([]);
+  const [playerField, setPlayerField] = useState(null);
+  const [enemyField, setEnemyField] = useState(null);
+  const [playerHP, setPlayerHP] = useState(30);
+  const [enemyHP, setEnemyHP] = useState(30);
+  const [playerMana, setPlayerMana] = useState(4);
+  const [selectedCard, setSelectedCard] = useState(null);
+  const [log, setLog] = useState([]);
+  const [turn, setTurn] = useState(1);
+  const [animating, setAnimating] = useState(false);
+  const logRef = useRef(null);
+
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [log]);
+
+  function addLog(msg, color = "#ccc") {
+    setLog(prev => [...prev.slice(-20), { msg, color }]);
+  }
+
+  function startGame() {
+    const hand = shuffle(CARDS).slice(0, 5);
+    setPlayerHand(hand);
+    setPlayerHP(30);
+    setEnemyHP(30);
+    setPlayerMana(4);
+    setPlayerField(null);
+    setEnemyField(null);
+    setLog([{ msg: "ゲーム開始！カードを選んで戦おう！", color: "#ffcc00" }]);
+    setTurn(1);
+    setSelectedCard(null);
+    setPhase("select");
+  }
+
+  function drawCard() {
+    if (playerHand.length >= 7) { addLog("手札がいっぱいです！", "#ff6666"); return; }
+    const newCard = CARDS[Math.floor(Math.random() * CARDS.length)];
+    setPlayerHand(prev => [...prev, { ...newCard, id: Date.now() }]);
+    addLog(`カードをドロー: ${newCard.name}`, "#88ddff");
+  }
+
+  function playCard(card) {
+    if (card.cost > playerMana) { addLog("マナが足りません！", "#ff6666"); return; }
+    if (playerField) { addLog("フィールドにすでにカードがあります！", "#ff6666"); return; }
+    setPlayerMana(m => m - card.cost);
+    setPlayerHand(prev => prev.filter(c => c.id !== card.id));
+    setPlayerField({ ...card, currentHp: card.hp });
+    addLog(`${card.name} を召喚！`, card.color);
+    setSelectedCard(null);
+  }
+
+  async function doAttack() {
+    if (!playerField) { addLog("フィールドにカードがありません！", "#ff6666"); return; }
+    if (animating) return;
+    setAnimating(true);
+
+    // Enemy plays a card if none
+    let currentEnemy = enemyField;
+    if (!currentEnemy) {
+      const ec = ENEMY_CARDS[Math.floor(Math.random() * ENEMY_CARDS.length)];
+      currentEnemy = { ...ec, currentHp: ec.hp };
+      setEnemyField(currentEnemy);
+      addLog(`敵が ${ec.name} を召喚！`, "#ff8888");
+      await new Promise(r => setTimeout(r, 600));
+    }
+
+    // Player attacks enemy
+    const playerDmg = Math.max(0, playerField.attack - currentEnemy.defense);
+    const newEnemyHp = currentEnemy.currentHp - playerDmg;
+    addLog(`${playerField.name} が ${currentEnemy.name} に ${playerDmg} ダメージ！`, "#ffcc00");
+    await new Promise(r => setTimeout(r, 400));
+
+    if (newEnemyHp <= 0) {
+      addLog(`${currentEnemy.name} を倒した！`, "#44ff88");
+      setEnemyField(null);
+      currentEnemy = null;
+      // Direct damage to enemy
+      const directDmg = Math.max(1, playerField.attack - 3);
+      setEnemyHP(h => {
+        const nh = h - directDmg;
+        addLog(`敵プレイヤーに ${directDmg} ダメージ！`, "#ff4444");
+        if (nh <= 0) { setTimeout(() => setPhase("win"), 500); }
+        return Math.max(0, nh);
+      });
+    } else {
+      setEnemyField({ ...currentEnemy, currentHp: newEnemyHp });
+    }
+
+    await new Promise(r => setTimeout(r, 400));
+
+    // Enemy counterattacks
+    if (currentEnemy && playerField) {
+      const enemyDmg = Math.max(0, currentEnemy.attack - playerField.defense);
+      addLog(`${currentEnemy.name} の反撃！ ${enemyDmg} ダメージ！`, "#ff6666");
+      const newPlayerFieldHp = playerField.currentHp - enemyDmg;
+      if (newPlayerFieldHp <= 0) {
+        addLog(`${playerField.name} が倒された！`, "#ff4444");
+        setPlayerField(null);
+      } else {
+        setPlayerField(prev => ({ ...prev, currentHp: newPlayerFieldHp }));
+      }
+    }
+
+    // Enemy direct attack if no player field
+    if (!playerField || playerField.currentHp - (currentEnemy ? Math.max(0, currentEnemy.attack - playerField.defense) : 0) <= 0) {
+      if (currentEnemy) {
+        await new Promise(r => setTimeout(r, 300));
+        const directDmg = Math.max(1, currentEnemy.attack - 3);
+        setPlayerHP(h => {
+          const nh = h - directDmg;
+          addLog(`プレイヤーに ${directDmg} ダメージ！`, "#ff4444");
+          if (nh <= 0) { setTimeout(() => setPhase("lose"), 500); }
+          return Math.max(0, nh);
+        });
+      }
+    }
+
+    setTurn(t => t + 1);
+    setPlayerMana(m => Math.min(10, m + 3));
+    await new Promise(r => setTimeout(r, 300));
+    setAnimating(false);
+  }
+
+  const bg = "linear-gradient(160deg, #0a0a1a 0%, #0d1b3e 50%, #0a0a1a 100%)";
+
+  if (phase === "start") {
+    return (
+      <div style={{
+        minHeight: "100vh", background: bg, display: "flex",
+        flexDirection: "column", alignItems: "center", justifyContent: "center",
+        fontFamily: "'Segoe UI', sans-serif", color: "#eee",
+      }}>
+        <div style={{ fontSize: 64, marginBottom: 16 }}>⚔️</div>
+        <h1 style={{
+          fontSize: 36, fontWeight: 900, letterSpacing: 4,
+          background: "linear-gradient(90deg, #ff6644, #ffcc00, #44aaff)",
+          WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent",
+          marginBottom: 8,
+        }}>カードバトル</h1>
+        <p style={{ color: "#aaa", marginBottom: 32, fontSize: 14 }}>カードを召喚して敵を倒せ！</p>
+        <button onClick={startGame} style={{
+          padding: "14px 40px", fontSize: 18, fontWeight: 700,
+          background: "linear-gradient(135deg, #ff4444, #ff8800)",
+          border: "none", borderRadius: 12, color: "#fff",
+          cursor: "pointer", boxShadow: "0 0 30px #ff444488",
+          letterSpacing: 2,
+        }}>ゲーム開始</button>
+      </div>
+    );
+  }
+
+  if (phase === "win" || phase === "lose") {
+    return (
+      <div style={{
+        minHeight: "100vh", background: bg, display: "flex",
+        flexDirection: "column", alignItems: "center", justifyContent: "center",
+        fontFamily: "'Segoe UI', sans-serif", color: "#eee",
+      }}>
+        <div style={{ fontSize: 80 }}>{phase === "win" ? "🏆" : "💀"}</div>
+        <h2
